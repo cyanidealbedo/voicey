@@ -1,0 +1,739 @@
+# >>>>> START: C:\xampp\htdocs\HairScan\app\__init__.py <<<<<
+
+	# app/__init__.py
+	from flask import Flask
+	from flask_sqlalchemy import SQLAlchemy
+	from flask_socketio import SocketIO
+	from flask_cors import CORS
+	import os
+	import logging
+
+	db = SQLAlchemy()
+	# Allow all origins for the hackathon demo
+	socketio = SocketIO(cors_allowed_origins="*")
+
+	def create_app():
+	    # Serve React build from Flask so a single ngrok tunnel works for everything
+	    frontend_build = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'build')
+	    app = Flask(__name__,
+	                static_folder=os.path.join(frontend_build, 'static') if os.path.exists(frontend_build) else None,
+	                static_url_path='/static')
+    
+	    # Load environment variables (ensure python-dotenv is loaded in run.py)
+	    app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///hairscan_dev.db') # Fallback to sqlite for dev testing
+	    app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key')
+
+	    # Setup Logging
+	    logging.basicConfig(level=logging.INFO)
+	    app.logger.info("[HairScan] Initializing Flask Application...")
+
+	    CORS(app)
+	    db.init_app(app)
+	    socketio.init_app(app)
+
+	    # Import Blueprints
+	    from app.routes.analyse import analyse_bp
+	    from app.routes.profile import profile_bp
+	    from app.routes.sellers import sellers_bp
+	    from app.routes.marketplace import marketplace_bp
+
+	    # Register Blueprints
+	    app.register_blueprint(analyse_bp, url_prefix='/api/analyse')
+	    app.register_blueprint(profile_bp, url_prefix='/api/profile')
+	    app.register_blueprint(sellers_bp, url_prefix='/api/sellers')
+	    app.register_blueprint(marketplace_bp, url_prefix='/api/marketplace')
+
+	    # ─── Serve React Frontend (for mobile/ngrok) ───────────────────────────
+	    from flask import send_from_directory
+    
+	    @app.route('/', defaults={'path': ''})
+	    @app.route('/<path:path>')
+	    def serve_react(path):
+	        frontend_build = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 'build')
+	        if path and os.path.exists(os.path.join(frontend_build, path)):
+	            return send_from_directory(frontend_build, path)
+	        return send_from_directory(frontend_build, 'index.html')
+
+	    return app
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\__init__.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\models\scan.py <<<<<
+
+	# app/models/scan.py
+	from app import db
+	from datetime import datetime
+
+	class Scan(db.Model):
+	    __tablename__ = 'scans'
+	    id = db.Column(db.Integer, primary_key=True)
+	    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+	    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+	    # Classification results
+	    hair_type = db.Column(db.String(10))         # 3A / 3B / 3C / 4A / 4B / 4C
+	    porosity = db.Column(db.String(20))
+	    texture = db.Column(db.String(20))
+	    curl_pattern = db.Column(db.String(100))
+	    scalp_score = db.Column(db.Integer)          # 1–10
+	    scalp_condition = db.Column(db.String(50))
+	    scalp_observations = db.Column(db.Text)
+
+	    # Raw AI response stored for debugging
+	    raw_gpt_response = db.Column(db.Text)
+	    ml_model_prediction = db.Column(db.String(10))  # What the CNN predicted
+	    ml_confidence = db.Column(db.Float)
+
+	    # Image reference (store path or Azure Blob URL)
+	    image_url = db.Column(db.String(500))
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\models\scan.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\models\seller.py <<<<<
+
+	# app/models/seller.py
+	from app import db
+	from datetime import datetime
+
+	class Seller(db.Model):
+	    __tablename__ = 'sellers'
+	    id = db.Column(db.Integer, primary_key=True)
+	    name = db.Column(db.String(255), nullable=False)
+	    location = db.Column(db.String(255))          # Kingston / MoBay / Spanish Town / Online
+	    instagram_url = db.Column(db.String(500))
+	    website_url = db.Column(db.String(500))
+	    phone = db.Column(db.String(50))
+	    verified = db.Column(db.Boolean, default=False)
+	    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+	    # Relationship to products
+	    products = db.relationship('Product', backref='seller', lazy=True)
+
+	class Product(db.Model):
+	    __tablename__ = 'products'
+	    id = db.Column(db.Integer, primary_key=True)
+	    seller_id = db.Column(db.Integer, db.ForeignKey('sellers.id'), nullable=True)
+	    name = db.Column(db.String(255), nullable=False)
+	    brand = db.Column(db.String(255))
+	    category = db.Column(db.String(100))             # Shampoo / Conditioner / Oil / Styler
+	    suitable_hair_types = db.Column(db.String(100))  # "4A,4B,4C"
+	    suitable_porosity = db.Column(db.String(50))     # "Low,Medium"
+	    avoid_hair_types = db.Column(db.String(100))
+	    price_jmd = db.Column(db.Float)
+	    in_stock = db.Column(db.Boolean, default=True)
+	    amazon_url = db.Column(db.String(500))
+	    local_available = db.Column(db.Boolean, default=False)
+	    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+	    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\models\seller.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\models\user.py <<<<<
+
+	# app/models/user.py
+	from app import db
+	from datetime import datetime
+
+	class User(db.Model):
+	    __tablename__ = 'users'
+	    id = db.Column(db.Integer, primary_key=True)
+	    email = db.Column(db.String(255), unique=True, nullable=False)
+	    name = db.Column(db.String(255), nullable=False)
+	    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+	    # Relationship to scans
+	    scans = db.relationship('Scan', backref='user', lazy=True)
+
+	    # Stored hair profile (populated after first scan)
+	    hair_type = db.Column(db.String(10))        # e.g. "4B"
+	    porosity = db.Column(db.String(20))         # Low / Medium / High
+	    scalp_condition = db.Column(db.String(50))  # Dry / Oily / Healthy etc.
+	    texture = db.Column(db.String(20))          # fine / medium / coarse
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\models\user.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\models\__init__.py <<<<<
+
+	# app/models/__init__.py
+	from app.models.user import User
+	from app.models.scan import Scan
+	from app.models.seller import Seller, Product
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\models\__init__.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\routes\analyse.py <<<<<
+
+	# app/routes/analyse.py
+	from flask import Blueprint, request, jsonify
+	from app import db
+	from app.models.scan import Scan
+	from app.models.user import User
+	from app.services.agent_orchestrator import run_kera_ai_pipeline
+	import logging
+	import os
+
+	analyse_bp = Blueprint('analyse_bp', __name__)
+
+	@analyse_bp.route('/', methods=['POST'])
+	def analyse_hair():
+	    if 'image' not in request.files:
+	        return jsonify({"status": "error", "message": "No image file provided"}), 400
+
+	    file = request.files['image']
+	    user_id = request.form.get('user_id')
+
+	    if file.filename == '':
+	        return jsonify({"status": "error", "message": "Empty file name"}), 400
+
+	    try:
+	        image_bytes = file.read()
+	        logging.info("[Kera AI] Starting Multi-Agent Analysis Pipeline...")
+	        analysis_result = run_kera_ai_pipeline(image_bytes)
+        
+	        if "error" in analysis_result:
+	            return jsonify({"status": "error", "message": analysis_result["error"]}), 500
+
+	        # Save to database using the EXACT subtype (e.g., 4C)
+	        if user_id:
+	            user = User.query.get(user_id)
+	            if user:
+	                new_scan = Scan(
+	                    user_id=user.id,
+	                    hair_type=analysis_result.get("exact_subtype", "Unknown"), # <-- Updated
+	                    porosity=analysis_result.get("porosity"),
+	                    texture=analysis_result.get("texture"),
+	                    curl_pattern=analysis_result.get("curl_pattern"),
+	                    scalp_score=analysis_result.get("scalp_score"),
+	                    scalp_condition=analysis_result.get("scalp_condition"),
+	                    ml_model_prediction=analysis_result["debug_metrics"]["mobilenet_pred"],
+	                    ml_confidence=analysis_result["debug_metrics"]["mobilenet_conf"]
+	                )
+	                db.session.add(new_scan)
+                
+	                user.hair_type = analysis_result.get("exact_subtype", "Unknown") # <-- Updated
+	                user.porosity = analysis_result.get("porosity")
+	                user.scalp_condition = analysis_result.get("scalp_condition")
+	                user.texture = analysis_result.get("texture")
+                
+	                db.session.commit()
+	                analysis_result["scan_id"] = new_scan.id
+
+	        return jsonify({"status": "ok", "data": analysis_result})
+
+	    except Exception as e:
+	        logging.error(f"[Kera AI] Error in analyse route: {str(e)}", exc_info=True)
+	        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+	        # ── 1. LIVE ANALYSIS ENDPOINT (lightweight, no DB save) ──────────────────────
+	@analyse_bp.route('/live', methods=['POST'])
+	def live_analyse():
+	    """
+	    Fast endpoint for real-time streaming analysis on the ScanPage.
+	    Runs ONLY the two CNNs (no GPT-5) so it's fast enough for every 4 seconds.
+	    Returns just hair_type + confidence — no DB save.
+	    """
+	    if 'image' not in request.files:
+	        return jsonify({"error": "No image"}), 400
+ 
+	    try:
+	        from app.services.azure_ml import predict_hair_type as cv_predict
+	        from app.services.local_ml import predict_local_mobilenet
+ 
+	        image_bytes = request.files['image'].read()
+ 
+	        cv_result = cv_predict(image_bytes)
+	        mn_result = predict_local_mobilenet(image_bytes)
+ 
+	        # Simple consensus: if they agree, use that. Otherwise trust Custom Vision.
+	        cv_pred = cv_result.get("hair_type", "Unknown")
+	        mn_pred = mn_result.get("hair_type", "Unknown")
+	        cv_conf = cv_result.get("confidence", 0.0)
+	        mn_conf = mn_result.get("confidence", 0.0)
+ 
+	        if cv_pred.lower() == mn_pred.lower() and cv_pred != "Unknown":
+	            final = cv_pred
+	            conf  = max(cv_conf, mn_conf)
+	        else:
+	            # Fallback: highest confidence wins
+	            if cv_conf >= mn_conf:
+	                final, conf = cv_pred, cv_conf
+	            else:
+	                final, conf = mn_pred, mn_conf
+ 
+	        return jsonify({"hair_type": final, "confidence": round(conf, 3)})
+ 
+	    except Exception as e:
+	        logging.error(f"[Kera AI] Live analysis error: {e}")
+	        return jsonify({"error": str(e)}), 500
+ 
+ 
+	# ── 2. CHAT ENDPOINT ─────────────────────────────────────────────────────────
+	# Also add this import at the TOP of analyse.py:
+	# from openai import AzureOpenAI
+ 
+	@analyse_bp.route('/chat/', methods=['POST'])
+	# NOTE: Register this on a SEPARATE blueprint in production.
+	# For hackathon speed, adding it here on analyse_bp is fine.
+	# Registered at: /api/analyse/chat/ (matches what KeraChatPage.jsx calls: /api/chat/)
+	# So ALSO add this to app/__init__.py if you want /api/chat/:
+	#   from app.routes.chat import chat_bp
+	#   app.register_blueprint(chat_bp, url_prefix='/api/chat')
+	# OR just change the URL in KeraChatPage.jsx to: 'http://127.0.0.1:5000/api/analyse/chat/'
+	def kera_chat():
+	    """
+	    Kera AI conversational endpoint.
+	    Receives: { system: str, messages: [{role, content}] }
+	    Returns:  { reply: str }
+	    """
+	    body = request.get_json()
+	    if not body:
+	        return jsonify({"error": "No JSON body"}), 400
+ 
+	    system_prompt = body.get("system", "You are Kera, an expert hair advisor.")
+	    messages      = body.get("messages", [])
+	    image         = body.get("image", None) # Expected: data:image/jpeg;base64,...
+
+	    if not messages:
+	        return jsonify({"error": "No messages"}), 400
+
+	    if image and messages[-1]["role"] == "user":
+	        orig = messages[-1]["content"]
+	        messages[-1]["content"] = [
+	            {"type": "text", "text": orig},
+	            {"type": "image_url", "image_url": {"url": image}}
+	        ]
+
+	    try:
+	        from openai import AzureOpenAI
+ 
+	        client = AzureOpenAI(
+	            api_key      = os.getenv("AZURE_API_KEY"),
+	            api_version  = os.getenv("AZURE_API_VERSION"),
+	            azure_endpoint = os.getenv("AZURE_API_BASE")
+	        )
+	        deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5-chat")
+
+	        logging.info(f"[Kera AI Chat] Sending {len(messages)} messages to {deployment}")
+ 
+	        response = client.chat.completions.create(
+	            model=deployment,
+	            messages=[
+	                {"role": "system", "content": system_prompt},
+	                *messages
+	            ],
+	            max_tokens=200,
+	            temperature=0.7
+	        )
+ 
+	        reply = response.choices[0].message.content.strip()
+	        logging.info(f"[Kera AI Chat] Reply received ({len(reply)} chars)")
+	        return jsonify({"reply": reply})
+ 
+	    except Exception as e:
+	        logging.error(f"[Kera AI Chat] Error: {e}")
+	        return jsonify({"error": str(e)}), 500
+ 
+ 
+	# ============================================================
+	# ALSO ADD TO app/routes/analyse.py at the very top:
+	# import os
+	# ============================================================
+ 
+ 
+	# ============================================================
+	# UPDATE App.jsx — add these two lines:
+	#
+	# import KeraChatPage from './pages/KeraChatPage';
+	# <Route path="/chat" element={<KeraChatPage />} />
+	#
+	# ── ALSO update the URL in KeraChatPage.jsx line ~108:
+	# Change: 'http://127.0.0.1:5000/api/chat/'
+	# To:     'http://127.0.0.1:5000/api/analyse/chat/'
+	# (because we registered chat on analyse_bp)
+	# ============================================================
+ 
+ 
+	# ============================================================
+	# ADD TO public/index.html <head> for MediaPipe on ScanPage:
+	#
+	# <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+	#
+	# ============================================================
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\routes\analyse.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\routes\marketplace.py <<<<<
+
+	# app/routes/marketplace.py
+	from flask import Blueprint, jsonify
+
+	marketplace_bp = Blueprint('marketplace_bp', __name__)
+
+	@marketplace_bp.route('/ping', methods=['GET'])
+	def ping():
+	    return jsonify({"status": "ok", "message": "Marketplace route active"})
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\routes\marketplace.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\routes\profile.py <<<<<
+
+	# app/routes/profile.py
+	from flask import Blueprint, jsonify
+
+	profile_bp = Blueprint('profile_bp', __name__)
+
+	@profile_bp.route('/ping', methods=['GET'])
+	def ping():
+	    return jsonify({"status": "ok", "message": "Profile route active"})
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\routes\profile.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\routes\sellers.py <<<<<
+
+	# app/routes/sellers.py
+	from flask import Blueprint, jsonify
+
+	sellers_bp = Blueprint('sellers_bp', __name__)
+
+	@sellers_bp.route('/ping', methods=['GET'])
+	def ping():
+	    return jsonify({"status": "ok", "message": "Sellers route active"})
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\routes\sellers.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\routes\__init__.py <<<<<
+
+	# app/__init__.py
+	from flask import Flask
+	from flask_sqlalchemy import SQLAlchemy
+	from flask_socketio import SocketIO
+	from flask_cors import CORS
+	import os
+	import logging
+
+	db = SQLAlchemy()
+	# Allow all origins for the hackathon demo
+	socketio = SocketIO(cors_allowed_origins="*")
+
+	def create_app():
+	    app = Flask(__name__)
+    
+	    # Load environment variables (fallback to sqlite for local dev testing)
+	    app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///hairscan_dev.db') 
+	    app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key')
+
+	    # Setup Logging
+	    logging.basicConfig(level=logging.INFO)
+	    app.logger.info("[HairScan] Initializing Flask Application...")
+
+	    CORS(app)
+	    db.init_app(app)
+	    socketio.init_app(app)
+
+	    # Import Blueprints
+	    from app.routes.analyse import analyse_bp
+	    from app.routes.profile import profile_bp
+	    from app.routes.sellers import sellers_bp
+	    from app.routes.marketplace import marketplace_bp
+
+	    # Register Blueprints
+	    app.register_blueprint(analyse_bp, url_prefix='/api')
+	    app.register_blueprint(profile_bp, url_prefix='/api')
+	    app.register_blueprint(sellers_bp, url_prefix='/api')
+	    app.register_blueprint(marketplace_bp, url_prefix='/api')
+
+	    return app
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\routes\__init__.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\services\agent_orchestrator.py <<<<<
+
+	# app/services/agent_orchestrator.py
+	import os
+	import json
+	import base64
+	import logging
+	from openai import AzureOpenAI
+	from app.services.azure_ml import predict_hair_type as custom_vision_predict
+	from app.services.local_ml import predict_local_mobilenet
+
+	client = AzureOpenAI(
+	    api_key=os.getenv("AZURE_API_KEY"),
+	    api_version=os.getenv("AZURE_API_VERSION"),
+	    azure_endpoint=os.getenv("AZURE_API_BASE")
+	)
+	DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5-chat")
+
+
+	def discriminator_agent(image_base64: str, cv_result: dict, mn_result: dict) -> str:
+	    """AGENT: Resolves conflicts between Custom Vision and MobileNetV3."""
+	    cv_pred = cv_result.get("hair_type", "Unknown")
+	    cv_conf = cv_result.get("confidence", 0.0)
+	    mn_pred = mn_result.get("hair_type", "Unknown")
+	    mn_conf = mn_result.get("confidence", 0.0)
+
+	    # If both models agree, skip the LLM call to save time and tokens
+	    if cv_pred.lower() == mn_pred.lower() and cv_pred != "Unknown":
+	        logging.info(f"[Kera AI Agent] CNN Consensus Reached instantly: {cv_pred}")
+	        return cv_pred
+
+	    logging.info(f"[Kera AI Agent] CNN Conflict Detected (CV: {cv_pred}, MobileNet: {mn_pred}). Consulting GPT-5 Discriminator...")
+
+	    # IMPORTANT: Prompt is intentionally plain and professional to avoid
+	    # Azure's content filter mis-flagging it as a jailbreak attempt.
+	    # Phrases like "Master Agent" and "Resolve the conflict" were triggering
+	    # the ResponsibleAIPolicyViolation / jailbreak detection. Keep this neutral.
+	    prompt = f"""You are a professional hair texture classification assistant.
+
+	Two automated image classifiers produced different results for the same photo:
+	- Classifier A predicted: {cv_pred} (confidence: {cv_conf:.0%})
+	- Classifier B predicted: {mn_pred} (confidence: {mn_conf:.0%})
+
+	Please examine the hair in the image carefully, paying attention to curl pattern,
+	strand structure, and density. Then determine which of these four categories is correct:
+	Straight, Wavy, Curly, or Coily.
+
+	Reply with one word only: the correct hair category."""
+
+	    try:
+	        response = client.chat.completions.create(
+	            model=DEPLOYMENT,
+	            messages=[
+	                {"role": "user", "content": [
+	                    {"type": "text", "text": prompt},
+	                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+	                ]}
+	            ],
+	            max_tokens=10,
+	            temperature=0.0
+	        )
+	        final_decision = response.choices[0].message.content.strip().capitalize()
+	        logging.info(f"[Kera AI Agent] Discriminator resolved conflict. Final Decision: {final_decision}")
+	        return final_decision
+	    except Exception as e:
+	        logging.error(f"[Kera AI Agent] Discriminator failed: {e}")
+	        # Tiebreaker: trust the model with the higher confidence
+	        return cv_pred if cv_conf >= mn_conf else mn_pred
+
+
+	def final_care_agent(final_hair_type: str, image_base64: str) -> dict:
+	    """AGENT: Generates the strict JSON care routine AND the exact hair subtype."""
+	    logging.info(f"[Kera AI Agent] Final Agent finding exact subtype for {final_hair_type}...")
+
+	    prompt = f"""You are a professional hair and scalp analyst.
+
+	A hair classification system has identified this person's general hair category as: {final_hair_type}
+	(one of: Straight, Wavy, Curly, or Coily).
+
+	Please look at the image and identify the exact Andre Walker hair subtype (e.g. 1A, 2B, 3C, 4A, 4B, 4C).
+	Also assess the hair's porosity, texture, curl pattern, and scalp health.
+
+	Return ONLY a valid JSON object with no markdown formatting, no explanation, and no extra text.
+
+	Use exactly this structure:
+	{{
+	  "hair_group": "{final_hair_type}",
+	  "exact_subtype": "4C",
+	  "porosity": "Low",
+	  "texture": "fine",
+	  "curl_pattern": "brief 1 sentence description",
+	  "scalp_score": 7,
+	  "scalp_condition": "Healthy",
+	  "care_recommendations": ["Tip 1", "Tip 2", "Tip 3"],
+	  "ingredients_to_avoid": ["ingredient1", "ingredient2"],
+	  "ingredients_to_seek": ["ingredient1", "ingredient2"]
+	}}
+
+	Field rules:
+	- exact_subtype must be a valid Andre Walker classification (1A through 4C)
+	- porosity must be exactly one of: "Low", "Medium", "High"
+	- texture must be exactly one of: "fine", "medium", "coarse"
+	- scalp_condition must be exactly one of: "Healthy", "Dry", "Oily", "Buildup", "Thinning"
+	- scalp_score must be an integer from 1 to 10"""
+
+	    try:
+	        response = client.chat.completions.create(
+	            model=DEPLOYMENT,
+	            messages=[
+	                {"role": "user", "content": [
+	                    {"type": "text", "text": prompt},
+	                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+	                ]}
+	            ],
+	            max_tokens=800,
+	            temperature=0.1
+	        )
+	        raw = response.choices[0].message.content.strip()
+	        # Strip markdown code fences if GPT accidentally adds them
+	        if raw.startswith("```"):
+	            raw = raw.split("```")[1]
+	            if raw.startswith("json"):
+	                raw = raw[4:]
+	            raw = raw.strip()
+	        return json.loads(raw)
+	    except Exception as e:
+	        logging.error(f"[Kera AI Agent] Final Agent JSON generation failed: {e}")
+	        return {"error": str(e)}
+
+
+	def run_kera_ai_pipeline(image_bytes: bytes) -> dict:
+	    """MASTER ORCHESTRATOR: Executes the full multi-agent pipeline."""
+	    image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+
+	    # 1. Run both CNNs
+	    cv_result = custom_vision_predict(image_bytes)
+	    mn_result = predict_local_mobilenet(image_bytes)
+
+	    # 2. Resolve the final hair group
+	    final_group = discriminator_agent(image_base64, cv_result, mn_result)
+
+	    # 3. Generate the full JSON care profile + exact subtype
+	    final_profile = final_care_agent(final_group, image_base64)
+
+	    # 4. Attach debug metrics for the frontend dashboard
+	    final_profile["debug_metrics"] = {
+	        "custom_vision_pred": cv_result.get("hair_type"),
+	        "custom_vision_conf": cv_result.get("confidence"),
+	        "mobilenet_pred": mn_result.get("hair_type"),
+	        "mobilenet_conf": mn_result.get("confidence"),
+	        "discriminator_resolved": final_group
+	    }
+
+	    return final_profile
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\services\agent_orchestrator.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\services\azure_ml.py <<<<<
+
+	# app/services/azure_ml.py
+	import requests
+	import os
+	import logging
+
+	CV_ENDPOINT = os.getenv('AZURE_CUSTOM_VISION_ENDPOINT')
+	CV_KEY = os.getenv('AZURE_CUSTOM_VISION_KEY')
+
+	def predict_hair_type(image_bytes: bytes) -> dict:
+	    """
+	    Sends an image directly to Azure Custom Vision (Iteration 2).
+	    """
+	    if not CV_ENDPOINT or not CV_KEY:
+	        return {"error": "Azure Custom Vision not configured", "hair_type": "Unknown"}
+
+	    try:
+	        logging.info("[Kera AI] Sending image to Azure Custom Vision...")
+        
+	        headers = {
+	            "Prediction-Key": CV_KEY,
+	            "Content-Type": "application/octet-stream"
+	        }
+        
+	        response = requests.post(CV_ENDPOINT, headers=headers, data=image_bytes, timeout=15)
+	        response.raise_for_status()
+	        result = response.json()
+        
+	        predictions = result.get('predictions',[])
+	        if not predictions:
+	            return {"error": "No predictions returned from model", "hair_type": "Unknown", "confidence": 0.0}
+            
+	        # The first item is the highest probability
+	        top_prediction = predictions[0]
+	        predicted_tag = top_prediction.get('tagName', 'Unknown').capitalize()
+	        confidence = top_prediction.get('probability', 0.0)
+
+	        logging.info(f"[Kera AI] Custom Vision Prediction: {predicted_tag} (Confidence: {confidence*100:.1f}%)")
+
+	        return {
+	            "hair_type": predicted_tag,
+	            "confidence": round(confidence, 3)
+	        }
+        
+	    except requests.Timeout:
+	        logging.error("[Kera AI] Custom Vision request timed out.")
+	        return {"error": "Model endpoint timeout", "hair_type": "Unknown", "confidence": 0.0}
+	    except Exception as e:
+	        logging.error(f"[Kera AI] Custom Vision prediction failed: {str(e)}")
+	        return {"error": str(e), "hair_type": "Unknown", "confidence": 0.0}
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\services\azure_ml.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\services\local_ml.py <<<<<
+
+	# app/services/local_ml.py
+	import torch
+	import torch.nn as nn
+	from torchvision import models, transforms
+	from PIL import Image
+	import io
+	import os
+	import logging
+
+	# Define the 4 classes our model was trained on
+	CLASS_NAMES =["Straight", "Wavy", "Curly", "Coily"]
+	DEVICE = torch.device("cpu") # Run on CPU for Flask to save memory
+
+	# Load the model exactly as we defined it in Colab
+	model = models.mobilenet_v3_large(weights=None)
+	num_features = model.classifier[3].in_features
+	model.classifier[3] = nn.Sequential(
+	    nn.Dropout(0.4),
+	    nn.Linear(num_features, 4)
+	)
+
+	# Load the weights from the file
+	current_dir = os.path.dirname(os.path.abspath(__file__))
+	model_path = os.path.join(current_dir, "hair_model_4class.pth")
+
+	try:
+	    checkpoint = torch.load(model_path, map_location=DEVICE)
+	    model.load_state_dict(checkpoint)
+	    model = model.to(DEVICE)
+	    model.eval()
+	    logging.info("[Kera AI] ✅ Local MobileNetV3 Model Loaded Successfully!")
+	except Exception as e:
+	    logging.error(f"[Kera AI] ❌ Failed to load MobileNetV3: {e}. Ensure hair_model_4class.pth is in app/services/")
+
+	# Exact same preprocessing used in training
+	preprocess = transforms.Compose([
+	    transforms.Resize(256),
+	    transforms.CenterCrop(224),
+	    transforms.ToTensor(),
+	    transforms.Normalize([0.485, 0.456, 0.406],[0.229, 0.224, 0.225])
+	])
+
+	def predict_local_mobilenet(image_bytes: bytes) -> dict:
+	    """Run an image through our trained PyTorch model."""
+	    try:
+	        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+	        img_tensor = preprocess(image).unsqueeze(0).to(DEVICE)
+
+	        with torch.no_grad():
+	            output = model(img_tensor)
+	            probs = torch.softmax(output, dim=1)[0]
+	            pred_idx = torch.argmax(probs).item()
+            
+	        confidence = probs[pred_idx].item()
+	        predicted_class = CLASS_NAMES[pred_idx]
+        
+	        logging.info(f"[Kera AI] MobileNetV3 Prediction: {predicted_class} ({confidence*100:.1f}%)")
+	        return {"hair_type": predicted_class, "confidence": round(confidence, 3)}
+        
+	    except Exception as e:
+	        logging.error(f"[Kera AI] Local PyTorch prediction failed: {e}")
+	        return {"error": str(e), "hair_type": "Unknown", "confidence": 0.0}
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\services\local_ml.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\services\__init__.py <<<<<
+
+
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\services\__init__.py >>>>>
+
+# >>>>> START: C:\xampp\htdocs\HairScan\app\sockets\__init__.py <<<<<
+
+
+
+# <<<<< END: C:\xampp\htdocs\HairScan\app\sockets\__init__.py >>>>>
+

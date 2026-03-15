@@ -1,0 +1,79 @@
+================================================================
+  KERA AI — STAGE 4: Full Voice Interaction + Barge-In + Hand Tracking
+================================================================
+
+  SHOW TO JUDGES AT:  Day 2, 2:00 AM (Hour 18)
+  DEMO TIME:          ~7 minutes
+
+================================================================
+
+WHAT THIS STAGE SHOWS:
+  - Azure Speech SDK for reliable mobile STT (speech-to-text)
+  - Azure TTS — Kera speaks back with a natural voice
+  - Silero VAD — barge-in detection (cut Kera off mid-sentence)
+  - MediaPipe hand tracking — point at your hair, ask about it
+  - Fingertip crosshair + gold dotted line from wrist to fingertip
+  - Hand landmarks baked into captured image for GPT analysis
+  - Full polished UI matching production quality
+
+WHAT THE FRONTEND HAS:
+  - Everything from Stage 3, PLUS:
+  - Scan page voice controls:
+    • Mic button: idle (muted) → listening (red pulse) → speaking (gold)
+    • Azure Speech SDK continuous recognition
+    • Silero VAD detects speech start → instantly cuts TTS (barge-in)
+    • Azure TTS reads Kera's responses aloud
+    • Hand tracking overlay with crosshair on fingertip
+    • Drawing canvas (finger painting on camera feed)
+  - Chat page voice controls:
+    • Web Speech API mic input
+    • Azure TTS for Kera's voice responses
+    • Speaking animation (ping/pulse on avatar)
+    • Mute toggle button
+  - Results page:
+    • Amazon affiliate product links with star ratings
+    • AI Data tab with CNN confidence bars
+    • Scan Product modal (camera-based product scanning)
+    • Weekly Check CTA
+
+HOW TO DEMO:
+  1. Make sure .env has Azure Speech keys:
+       REACT_APP_AZURE_TTS_KEY=<your key>
+       REACT_APP_AZURE_SPEECH_REGION=eastus
+
+  2. Start Flask backend:
+       cd C:\xampp\htdocs\Testing Kera\Stage-4_Full-Voice-Scan-Barge-In
+       python run.py
+
+  3. Start frontend:
+       cd frontend
+       npm install   (first time only)
+       npm start
+
+  4. Show the judge:
+     a) Open Scan page — show camera + hair segmentation
+     b) Tap mic button — say "How does my hair look today?"
+     c) Listen to Kera respond WITH VOICE (Azure TTS)
+     d) INTERRUPT Kera mid-sentence — show barge-in working
+     e) Hold up your hand — show hand tracking with gold line
+     f) Point at hair and say "What about this section?"
+     g) Capture → show full results with product links
+     h) Switch to Chat page — show voice input + TTS there too
+     i) Show the AI Data tab — CNN confidence bars
+
+TALKING POINTS:
+  - "Kera now has a voice — she speaks back using Azure neural TTS"
+  - "You can interrupt her mid-sentence — Silero VAD detects your voice
+     and cuts the audio instantly, zero delay"
+  - "Azure Speech SDK gives us reliable transcription on mobile"
+  - "Hand tracking lets you literally point at your hair and ask about it"
+  - "The hand landmarks are baked into the image sent to GPT-5"
+  - "This is a truly multimodal experience: vision + voice + gesture"
+
+WHAT'S NOT HERE YET:
+  ✗ No Weekly Check page
+  ✗ No Shop page with full product browsing
+  ✗ No Learn page
+  ✗ No In-Store mode (dedicated shelf scanner)
+  ✗ No Natural Remedies tab
+================================================================

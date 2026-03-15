@@ -1,0 +1,1 @@
+New-Item -ItemType Directory -Force -Path "scripts", "data\raw_images\1A", "data\raw_images\2A", "data\raw_images\3C", "data\raw_images\4A", "data\raw_images\4B", "data\raw_images\4C"

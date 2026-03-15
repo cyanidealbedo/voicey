@@ -1,0 +1,40 @@
+================================================================
+  KERA AI - STAGE 4: Full Voice Interaction + Barge-In
+  SHOW TO JUDGES: Day 1, 11:00 PM (Late Night Deep Dive)
+================================================================
+
+WHAT'S NEW IN THIS STAGE:
+  - Azure Speech SDK (STT) — continuous speech recognition
+  - Azure TTS — Kera speaks back with a natural voice (Jenny Neural)
+  - Silero VAD (Voice Activity Detection) — barge-in support
+    (interrupt Kera mid-sentence by speaking)
+  - Hand landmark detection (MediaPipe HandLandmarker)
+    - Point at your hair and ask "what about this part?"
+    - Hand skeleton + pointer baked into the image sent to GPT
+  - Speech token endpoint (/api/analyse/speech-token) for secure
+    browser-side Speech SDK usage
+  - Real-time live analysis every 4 seconds while camera is on
+  - Full scan flow: countdown -> capture -> multi-agent analysis
+
+WHAT TO DEMO:
+  1. Open scan page -> enable mic (tap mic button)
+  2. Say "Hey Kera, what type is my hair?"
+  3. Kera responds with voice (Azure TTS)
+  4. INTERRUPT her mid-sentence — she stops and listens (barge-in!)
+  5. Point at your hair with your finger -> "What about this section?"
+  6. Show the hand tracking skeleton on screen
+  7. Run a full scan (tap the scan button -> countdown -> results)
+
+WHAT'S NOT HERE YET:
+  - No product marketplace / shop page
+  - No weekly hair quality tracking
+  - No learn page (hair education)
+  - No in-store product scanner
+  - Frontend still uses submodule structure
+
+TALKING POINTS FOR JUDGES:
+  "This is where Kera became truly conversational. You can talk to
+   her naturally — she listens, responds with voice, and you can even
+   interrupt her. The hand tracking lets you point at specific areas
+   and ask questions. It's like having a hair stylist in your phone."
+================================================================
